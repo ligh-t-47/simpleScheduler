@@ -1,0 +1,116 @@
+# SimpleScheduler: A Process Scheduler in C from Scratch
+In this assignment, we implemented SimpleScheduler in C along with SimpleShell. SimpleShell takes the number of CPUs (`NCPU`) and the time slice (`TSLICE`) as command-line arguments and accepts jobs using the `submit` command. A separate SimpleScheduler process manages the submitted jobs using a FIFO ready queue. It allows up to `NCPU` jobs to run for each time slice, stops unfinished jobs when the time slice ends, and puts them back in the queue. When the shell is terminated, the scheduler continues running until all submitted jobs finish and then displays their completion time and wait time.
+
+
+
+## Working of the SimpleShell and SimpleScheduler
+1. We start the program using `./shell NCPU TSLICE_ms`. The shell checks that both values are positive integers.
+2. We use `sigaction()` to handle `Ctrl+C`. The signal handler changes the value of the `shell` variable to `0`, which makes the shell loop stop. We also ignore `SIGPIPE` so a broken pipe does not immediately terminate the shell.
+3. The `start_scheduler()` function creates a pipe and uses `fork()` to create a separate scheduler process. The child process uses `execvp()` to run `./scheduler` and passes the pipe file descriptor, `NCPU`, and `TSLICE` as arguments.
+4. SimpleShell displays the `simple-shell$` prompt and uses `read()` to read the command one character at a time. The command is stored in the `input` array. If the command is too long, an error message is displayed.
+5. We use `strtok()` to split the command using spaces and tabs. The shell accepts commands in the form `submit ./executable`. It also accepts `exit` and `quit` to begin termination.
+6. The shell does not accept pipes or command-line arguments for a submitted program. If the user enters a command with `|` or enters extra arguments after the executable path, the shell displays a usage message.
+7. For a submitted job, the shell creates a `SchedulerCommand` structure with `type = 1` and stores the executable path in it. The `write_pipe()` function sends the complete structure to the scheduler through the pipe. A command with `type = 2` is sent when the shell is shutting down.
+8. When the scheduler receives a submission, `create_job()` reserves a `Job` structure and uses `fork()` to create the job process. The child closes the command pipe, ignores `SIGINT` and `SIGPIPE`, and calls `execvp()` to run the submitted executable without command-line arguments.
+9. The submitted executable includes `dummy_main.h`. Its wrapper `main()` raises `SIGSTOP` before calling the original program's `dummy_main()`. The scheduler uses `waitpid()` with `WUNTRACED` to wait until the job has stopped, then adds it to the ready queue.
+10. SimpleScheduler takes up to `NCPU` jobs from the front of the ready queue and sends `SIGCONT` to let them run. It waits for one `TSLICE` using `nanosleep()`, then sends `SIGSTOP` to jobs that have not finished and checks their status with `waitpid()`.
+11. Jobs that finish are marked as completed. Unfinished jobs are put at the rear of the ready queue. Jobs waiting in the queue have their wait-time count increased for that time slice. New submissions received during a time slice are added to the queue at the boundary and can be scheduled in a following time slice.
+12. If there are no ready jobs, the scheduler waits for another command through the pipe instead of repeatedly checking the pipe. This avoids busy waiting while no job is ready.
+13. When the user enters `exit` or `quit`, or presses `Ctrl+C`, SimpleShell sends the shutdown command and closes its end of the pipe. The scheduler does not stop submitted jobs immediately; it keeps scheduling them until every job has finished naturally.
+14. At the end, the scheduler prints the name, PID, completion time, and wait time of every submitted job to standard output. SimpleShell waits for the scheduler using `waitpid()` and then displays `SimpleShell exited.`
+
+
+
+## Function Hierarchy
+
+The main function hierarchy of SimpleShell is:
+main()
++-- start_scheduler()
+|   +-- pipe()
+|   +-- fork()
+|       +-- execvp()          // Starts ./scheduler
++-- shell_loop()
+|   +-- read_user_input()
+|   +-- launch()
+|       +-- strtok()          // Parses the command
+|       +-- write_pipe()      // Sends the command to the scheduler
++-- write_pipe()              // Sends the shutdown command
++-- waitpid()                 // Waits for SimpleScheduler
+
+Signal handling:
+main()
++-- sigaction()
+    +-- my_handler()
+
+The main function hierarchy of SimpleScheduler is:
+main()
++-- read_commands()
+|   +-- read_command()
+|       +-- create_job()
+|           +-- fork()
+|           +-- execvp()
++-- check_finished()
++-- start_processes()
+|   +-- get_job_from_queue()
+|   +-- kill(SIGCONT)
++-- wait_slice()
++-- finish_quantum()
+|   +-- stop_process()
+|   +-- read_commands()
+|   +-- add_job_to_queue()
++-- all_done()
++-- send_details()
+
+
+
+## Communication Between SimpleShell and SimpleScheduler
+1. We use one pipe for communication from SimpleShell to SimpleScheduler.
+2. Both C files use the same `SchedulerCommand` structure. Its `type` field is `1` for a job submission and `2` for a shutdown request. The `path` field stores the submitted executable path.
+3. `write_pipe()` in SimpleShell writes the complete structure. `read_pipe()` in SimpleScheduler reads the complete structure, including cases where a system call transfers fewer bytes than requested.
+4. The scheduler's final job details are printed to standard output, which is inherited from SimpleShell. The shell waits for the scheduler process to exit before printing its final exit message.
+
+
+
+## Ready Queue and Scheduling
+1. We maintain a linked list of all submitted jobs using `first_job` and `last_job`. This list lets the scheduler remember every job and print its details at the end.
+2. We maintain a separate FIFO ready queue using `queue_start` and `queue_end`. Jobs are removed from the front and unfinished jobs are added to the rear.
+3. The `Job` structure stores the executable name, PID, number of time slices assigned (`run_no`), number of waiting time slices (`wait_no`), whether the job has finished, and links for the job list and ready queue.
+4. The scheduler selects at most `NCPU` jobs for each time slice. It sends `SIGCONT` to each selected job, waits for `TSLICE` milliseconds, and then stops any job that is still running using `SIGSTOP`.
+5. `run_no` is increased whenever a job is selected to run. `wait_no` is increased for jobs that were already waiting in the ready queue during the elapsed time slice.
+6. The completion time is calculated as `run_no + wait_no`, and the wait time is reported as `wait_no`. Both are displayed as multiples of `TSLICE`. Completion time has a minimum value of one time slice, as required by the assignment. These values are based on time-slice counts rather than an exact wall-clock measurement.
+
+
+
+## dummy_main.h and Signal Handling
+1. Each submitted executable must include `dummy_main.h` when it is compiled. The header renames the program's original `main()` to `dummy_main()` using `#define main dummy_main`.
+2. The wrapper's `main()` first calls `raise(SIGSTOP)`. This prevents the submitted program from starting its actual work before the scheduler chooses it.
+3. When the scheduler selects a job, it sends `SIGCONT`, after which the wrapper calls `dummy_main(argc, argv)` and returns its result.
+4. At the end of a time slice, the scheduler sends `SIGSTOP` to each unfinished running job and waits until the job is stopped or has exited.
+5. The shell's `my_handler()` changes `shell` to `0` when `SIGINT` is received. The scheduler ignores `SIGINT`, and submitted child processes also ignore it, so shell termination can be handled by sending the shutdown command through the pipe. The scheduler then continues scheduling the jobs until they finish.
+
+
+
+## How To Run
+1. Type `make clean` to remove the previously generated executables.
+2. Type `make` to compile the example jobs, SimpleScheduler, and SimpleShell.
+3. Start the shell by providing `NCPU` and `TSLICE` in milliseconds. 
+4. Submit a program that was compiled with `dummy_main.h`.
+5. Type `exit` or `quit`, or press `Ctrl+C`, to stop accepting new submissions. SimpleScheduler will continue scheduling submitted jobs until they finish, and then print the final details.
+
+
+
+## Github Repository
+Private Github repository: https://github.com/ligh-t-47/simpleScheduler 
+
+
+
+## AI Usage
+1. We used AI to improve our understanding of the assignment and the process-scheduling design.
+2. We used AI to understand and review C APIs and system calls used in the implementation, including `fork()`, `execvp()`, `waitpid()`, `pipe()`, `read()`, `write()`, `kill()`, `sigaction()`, `poll()`, `nanosleep()` etc.
+3. We used AI to help catch and fix errors.
+
+
+
+## Contributions
+1. Ansh Dalal (2025080):
+2. Deepak Kumar (2025168): 
