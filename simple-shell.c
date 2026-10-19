@@ -241,7 +241,7 @@ int main(int argc, char **argv) {
 
     if (errno != 0 || end_ncpu == argv[1] || *end_ncpu != '\0' ||
         end_tslice == argv[2] || *end_tslice != '\0' ||
-        ncpu <= 0 || tslice <= 0) {
+        ncpu <= 0 || ncpu > INT_MAX || tslice <= 0) {
         write(2, "Error: NCPU and TSLICE must be positive integers\n", sizeof("Error: NCPU and TSLICE must be positive integers\n") - 1);
         return 1;
     }
