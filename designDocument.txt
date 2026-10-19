@@ -92,7 +92,7 @@ main()
 
 ## How To Run
 1. Type `make clean` to remove the previously generated executables.
-2. Type `make` to compile the example jobs, SimpleScheduler, and SimpleShell.
+2. Type `make` to compile SimpleScheduler, and SimpleShell.
 3. Start the shell by providing `NCPU` and `TSLICE` in milliseconds. 
 4. Submit a program that was compiled with `dummy_main.h`.
 5. Type `exit` or `quit`, or press `Ctrl+C`, to stop accepting new submissions. SimpleScheduler will continue scheduling submitted jobs until they finish, and then print the final details.
