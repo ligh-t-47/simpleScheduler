@@ -112,5 +112,6 @@ Private Github repository: https://github.com/ligh-t-47/simpleScheduler
 
 
 ## Contributions
-1. Ansh Dalal (2025080):
-2. Deepak Kumar (2025168): 
+1. Ansh Dalal (2025080): SimpleScheduler, FIFO Queue Management, Round-Robin Scheduling, Time-Slice Handling, Process Control.
+2. Deepak Kumar (2025168): SimpleShell Modifications, Scheduler Communication, dummy_main.h, Job Completion and Wait-Time Tracking, Error Handling, Integration and Design Document.
+
