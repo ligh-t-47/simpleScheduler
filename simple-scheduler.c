@@ -425,7 +425,7 @@ int main(int argc, char **argv) {
     long long tslice_ms = strtoll(argv[3], &end_tslice, 10);
 
     // Check that all three arguments contain valid positive values.
-    if (errno != 0 || *end_fd != '\0' || *end_ncpu != '\0' || *end_tslice != '\0' || command_pipe_fd < 0 || cpu_count <= 0 || tslice_ms <= 0) {
+    if (errno != 0 || *end_fd != '\0' || *end_ncpu != '\0' || *end_tslice != '\0' || command_pipe_fd < 0 || cpu_count <= 0 || cpu_count > INT_MAX || tslice_ms <= 0) {
         fprintf(stderr, "Error: Invalid scheduler arguments\n");
         return 1;
     }
